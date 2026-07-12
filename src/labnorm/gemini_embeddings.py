@@ -15,12 +15,49 @@ import certifi
 import numpy as np
 from numpy.typing import NDArray
 
-from .env import resolve_api_key
+from .provider_auth import require_provider_api_key
 
 
 FloatMatrix = NDArray[np.float32]
 ProgressCallback = Callable[[int, int], None]
 RETRYABLE_HTTP_CODES = {408, 429, 500, 502, 503, 504}
+
+
+def embedding_cache_is_complete(
+    texts: Sequence[str],
+    cache_dir: str | Path,
+    cache_name: str,
+    *,
+    model: str = "gemini-embedding-2",
+    dimension: int = 3072,
+) -> bool:
+    cache_root = Path(cache_dir)
+    vectors_path = cache_root / f"{cache_name}.npy"
+    done_path = cache_root / f"{cache_name}.done.npy"
+    metadata_path = cache_root / f"{cache_name}.json"
+    expected = _embedding_metadata(texts, model=model, dimension=dimension)
+    if not GeminiEmbeddingClient._cache_matches(metadata_path, vectors_path, done_path, expected):
+        return False
+    try:
+        done = np.load(done_path, mmap_mode="r")
+        return bool(done.all())
+    except (OSError, ValueError):
+        return False
+
+
+def _embedding_metadata(texts: Sequence[str], *, model: str, dimension: int) -> dict[str, Any]:
+    digest = hashlib.sha256()
+    for text in texts:
+        encoded = text.encode("utf-8")
+        digest.update(len(encoded).to_bytes(8, "big"))
+        digest.update(encoded)
+    return {
+        "schema_version": 1,
+        "model": model,
+        "dimension": dimension,
+        "count": len(texts),
+        "texts_sha256": digest.hexdigest(),
+    }
 
 
 class GeminiEmbeddingClient:
@@ -41,7 +78,7 @@ class GeminiEmbeddingClient:
         self.batch_size = batch_size
         self.timeout_seconds = timeout_seconds
         self.max_retries = max_retries
-        self.api_key = resolve_api_key(api_key, "GEMINI_API_KEY")
+        self.api_key = require_provider_api_key(api_key)
         self.endpoint = f"{base_url.rstrip('/')}/models/{model}:batchEmbedContents"
         self.ssl_context = ssl.create_default_context(cafile=certifi.where())
         self.request_count = 0
@@ -143,18 +180,7 @@ class GeminiEmbeddingClient:
         raise AssertionError("retry loop exited unexpectedly")
 
     def _metadata(self, texts: Sequence[str]) -> dict[str, Any]:
-        digest = hashlib.sha256()
-        for text in texts:
-            encoded = text.encode("utf-8")
-            digest.update(len(encoded).to_bytes(8, "big"))
-            digest.update(encoded)
-        return {
-            "schema_version": 1,
-            "model": self.model,
-            "dimension": self.dimension,
-            "count": len(texts),
-            "texts_sha256": digest.hexdigest(),
-        }
+        return _embedding_metadata(texts, model=self.model, dimension=self.dimension)
 
     @staticmethod
     def _cache_matches(

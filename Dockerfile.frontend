@@ -4,7 +4,7 @@ ENV PORT=8080 \
     BACKEND_URL=http://backend:8080
 
 COPY web/ /usr/share/nginx/html/
-COPY deploy/nginx/default.conf.template /etc/nginx/templates/default.conf.template
+COPY docker/nginx/default.conf.template /etc/nginx/templates/default.conf.template
 RUN sed -i '/^user /d' /etc/nginx/nginx.conf \
     && touch /run/nginx.pid \
     && chown -R nginx:nginx /etc/nginx/conf.d /etc/nginx/templates /var/cache/nginx /run

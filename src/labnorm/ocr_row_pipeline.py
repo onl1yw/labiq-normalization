@@ -5,28 +5,23 @@ import json
 from pathlib import Path
 from typing import Any
 
-from .document_matcher import write_json
 from .normalization_service import ProgressCallback, normalize_rows
 from .normalize import normalize_unit
 
 
 def run_ocr_row_pipeline(
     payload: dict[str, Any],
-    output_dir: str | Path,
     *,
     fsli_path: str | Path,
     embedding_cache: str | Path,
     matcher_model: str = "gemini-3.5-flash",
     top_k: int = 10,
     progress: ProgressCallback | None = None,
-    api_key: str | None = None,
+    api_key: str,
 ) -> dict[str, Any]:
     serialized = json.dumps(payload, ensure_ascii=False, sort_keys=True)
     digest = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
     doc_id = f"ocr_row_{digest[:12]}"
-    root = Path(output_dir)
-    root.mkdir(parents=True, exist_ok=True)
-    write_json(root / "input_ocr_row.json", payload)
 
     row = _pipeline_row(doc_id, payload)
     document = {
@@ -37,10 +32,8 @@ def run_ocr_row_pipeline(
     }
     return normalize_rows(
         [row],
-        root,
         fsli_path=fsli_path,
         embedding_cache=embedding_cache,
-        query_cache_name=f"ocr_row_{digest[:12]}_queries",
         document=document,
         matcher_model=matcher_model,
         top_k=top_k,

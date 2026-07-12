@@ -57,6 +57,18 @@ class FsliRenderingTest(unittest.TestCase):
         self.assertNotIn("48", text)
         self.assertNotIn("GLOBAL DIAGNOSTICS", text)
 
+    def test_query_accepts_numeric_reference_bounds(self) -> None:
+        text = render_ocr_query(
+            {
+                "raw_name": "Гемоглобин",
+                "reference_text": None,
+                "reference_low": 132.0,
+                "reference_high": 172.0,
+            }
+        )
+
+        self.assertIn("reference_interval: 132.0-172.0", text)
+
 
 if __name__ == "__main__":
     unittest.main()

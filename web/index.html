@@ -4,12 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Нормализация анализов</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <main>
     <section id="upload-view" class="view upload-view">
-      <div class="upload-shell">
+      <a class="api-link" href="/api/docs" target="_blank" rel="noopener">API</a>
+      <form id="upload-form" class="upload-shell">
+        <label class="key-field" for="api-key-input">
+          <span>Gemini API key</span>
+          <input id="api-key-input" type="password" autocomplete="off" spellcheck="false" placeholder="Введите ключ Google AI Studio">
+          <small>Хранится только до закрытия вкладки и отправляется на сервер для текущей обработки.</small>
+        </label>
         <label id="drop-zone" class="drop-zone" for="file-input">
           <input id="file-input" type="file" accept="image/jpeg,image/png,image/webp">
           <span id="upload-prompt" class="upload-prompt">
@@ -19,12 +26,21 @@
           <img id="image-preview" class="image-preview hidden" alt="Выбранный лабораторный бланк">
         </label>
         <button id="start-button" class="start-button hidden" type="button">Начать</button>
-      </div>
+        <button id="discard-session-button" class="discard-button hidden" type="button">
+          Удалить локальную сессию
+        </button>
+        <small id="image-optimization-note" class="optimization-note hidden"></small>
+      </form>
     </section>
 
     <section id="loading-view" class="view loading-view hidden" aria-live="polite">
       <div class="loading-content">
         <ol class="process-steps">
+          <li data-step="warmup">
+            <span class="step-marker" aria-hidden="true"></span>
+            <div><strong>Подготовка сервера</strong><span>Сервис и кеш ФСЛИ</span></div>
+            <span class="step-state">Ожидает</span>
+          </li>
           <li data-step="ocr">
             <span class="step-marker" aria-hidden="true"></span>
             <div><strong>Распознавание</strong><span>Gemma 4 26B A4B API</span></div>
@@ -41,6 +57,7 @@
             <span class="step-state">Ожидает</span>
           </li>
         </ol>
+        <p id="loading-status" class="loading-status">Подготавливаем обработку…</p>
         <span id="elapsed-time" class="elapsed-time">0:00</span>
       </div>
     </section>
@@ -49,14 +66,15 @@
       <div class="results-header">
         <div>
           <h1 id="results-title">Результаты</h1>
+          <p class="local-data-note">Сохранены только в этом браузере. «Новое фото» удалит локальную копию.</p>
         </div>
         <div class="results-actions">
           <button id="new-file-button" class="action-button" type="button">
             Новое фото
           </button>
-          <a id="download-link" class="action-button" href="#">
+          <button id="download-link" class="action-button" type="button">
             Скачать CSV
-          </a>
+          </button>
         </div>
       </div>
 

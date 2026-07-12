@@ -4,7 +4,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     LABNORM_ROOT=/app \
     LABNORM_OUTPUT_ROOT=/app/outputs \
-    FSLI_PATH=/data/fsli.csv \
+    FSLI_PATH=/app/external/fsli/1.2.643.5.1.13.13.11.1080_3.64.csv \
     PORT=8080
 
 WORKDIR /app
@@ -12,12 +12,15 @@ WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY src/ src/
 RUN python -m pip install --no-cache-dir --upgrade "pip>=26.1.2" \
-    && python -m pip install --no-cache-dir . \
-    && useradd --create-home --uid 10001 labiq \
-    && mkdir -p /app/outputs /data \
-    && chown -R labiq:labiq /app/outputs /data
+    && python -m pip install --no-cache-dir .
 
 COPY scripts/run_api.py scripts/run_api.py
+COPY external/fsli/fsli_3.64_csv.zip /tmp/fsli.zip
+RUN mkdir -p external/fsli outputs/gemini_embedding_2_cache \
+    && python -m zipfile -e /tmp/fsli.zip external/fsli \
+    && rm /tmp/fsli.zip \
+    && useradd --create-home --uid 10001 labiq \
+    && chown -R labiq:labiq /app/outputs
 
 USER labiq
 EXPOSE 8080

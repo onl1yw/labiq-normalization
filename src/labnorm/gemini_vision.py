@@ -15,8 +15,8 @@ from typing import Any
 
 import certifi
 
-from .env import resolve_api_key
 from .extraction_schema import EXTRACTION_PROMPT, LAB_REPORT_SCHEMA, payload_shape_issues
+from .provider_auth import require_provider_api_key
 
 
 RETRYABLE_HTTP_CODES = {408, 409, 425, 429, 500, 502, 503, 504}
@@ -64,12 +64,22 @@ class GeminiVisionClient:
         self.timeout = timeout
         self.max_retries = max_retries
         self.base_url = base_url.rstrip("/")
-        self.api_key = resolve_api_key(api_key, "GEMINI_API_KEY")
+        self.api_key = require_provider_api_key(api_key)
         self.stream = stream
         self.ssl_context = ssl.create_default_context(cafile=certifi.where())
 
     def extract(self, image_path: str | Path) -> GeminiVisionResponse:
         payload = self._build_payload(Path(image_path))
+        return self._extract_payload(payload)
+
+    def extract_bytes(self, image: bytes, mime_type: str) -> GeminiVisionResponse:
+        if not image:
+            raise ValueError("image must not be empty")
+        if not mime_type.startswith("image/"):
+            raise ValueError("mime_type must be an image media type")
+        return self._extract_payload(self._build_payload_bytes(image, mime_type))
+
+    def _extract_payload(self, payload: dict[str, Any]) -> GeminiVisionResponse:
         last_error: Exception | None = None
         for attempt in range(self.max_retries + 1):
             try:
@@ -90,7 +100,10 @@ class GeminiVisionClient:
 
     def _build_payload(self, image_path: Path) -> dict[str, Any]:
         mime_type = mimetypes.guess_type(image_path.name)[0] or "image/jpeg"
-        encoded = base64.b64encode(image_path.read_bytes()).decode("ascii")
+        return self._build_payload_bytes(image_path.read_bytes(), mime_type)
+
+    def _build_payload_bytes(self, image: bytes, mime_type: str) -> dict[str, Any]:
+        encoded = base64.b64encode(image).decode("ascii")
         generation_config: dict[str, Any] = {
             "temperature": 0,
             "seed": 42,
@@ -123,7 +136,7 @@ class GeminiVisionClient:
             data=json.dumps(payload).encode("utf-8"),
             headers={
                 "Content-Type": "application/json",
-                "User-Agent": "labiq-normalization/0.1",
+                "User-Agent": "labiq-normalization/0.2",
                 "x-goog-api-key": self.api_key,
             },
             method="POST",

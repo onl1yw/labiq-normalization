@@ -1,15 +1,19 @@
 from __future__ import annotations
 
-import csv
+import hashlib
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from .document_matcher import DocumentMatcher, build_document_prompt, write_json
-from .candidate_retrieval import retrieve_fsli_candidates
+import numpy as np
+
+from .document_matcher import DocumentMatcher, build_document_prompt
+from .fsli import FsliTest, load_fsli, render_fsli_document, render_ocr_query
+from .gemini_embeddings import GeminiEmbeddingClient
 from .normalize import normalize_unit, normalize_unit_options
 from .pricing import estimate_model_cost
+from .vector_index import cosine_top_k
 
 
 ProgressCallback = Callable[[str, str, float], None]
@@ -17,48 +21,37 @@ ProgressCallback = Callable[[str, str, float], None]
 
 def normalize_rows(
     rows: list[dict[str, Any]],
-    output_dir: str | Path,
     *,
     fsli_path: str | Path,
     embedding_cache: str | Path,
-    query_cache_name: str,
     document: dict[str, Any],
     matcher_model: str = "gemini-3.5-flash",
     top_k: int = 10,
     progress: ProgressCallback | None = None,
-    api_key: str | None = None,
+    api_key: str,
     initial_stages: list[dict[str, Any]] | None = None,
     started: float | None = None,
 ) -> dict[str, Any]:
     pipeline_started = started or time.monotonic()
-    root = Path(output_dir)
-    root.mkdir(parents=True, exist_ok=True)
     if not rows:
         raise ValueError("Не передано ни одного лабораторного результата")
-    rows_path = root / "ocr_rows.csv"
-    _write_csv(rows_path, rows)
     stages = list(initial_stages or [])
 
     _notify(progress, "embedding", "Ищем кандидатов в ФСЛИ", 0.32)
     stage_started = time.monotonic()
-    embedding_dir = root / "embedding"
-    embedding = retrieve_fsli_candidates(
+    matcher_rows, candidates, embedding = _retrieve_candidates(
+        rows,
         fsli_path=fsli_path,
-        rows_path=rows_path,
-        output_dir=embedding_dir,
         cache_dir=embedding_cache,
         top_k=20,
-        query_cache_name=query_cache_name,
-        progress=lambda stage, done, total: _embedding_progress(
-            progress, stage, done, total
-        ),
+        progress=progress,
         api_key=api_key,
     )
     embedding_usage = {
-        "prompt_tokens": embedding["new_prompt_tokens"],
+        "prompt_tokens": embedding["prompt_tokens"],
         "completion_tokens": 0,
         "reasoning_tokens": 0,
-        "total_tokens": embedding["new_prompt_tokens"],
+        "total_tokens": embedding["prompt_tokens"],
     }
     stages.append(
         stage_stats(
@@ -67,20 +60,12 @@ def normalize_rows(
             embedding["model"],
             time.monotonic() - stage_started,
             embedding_usage,
-            requests=embedding["new_api_requests"],
-            cache_hit=embedding["cache_reused"],
+            requests=embedding["api_requests"],
+            cache_hit=embedding["reference_cache_hit"],
         )
     )
 
     _notify(progress, "matcher", "Выбираем точные записи ФСЛИ", 0.72)
-    retrieval_rows = _read_csv(embedding_dir / "retrieval_rows.csv")
-    matcher_rows = [
-        {"sample_index": index, **source, **retrieval}
-        for index, (source, retrieval) in enumerate(
-            zip(rows, retrieval_rows, strict=True), start=1
-        )
-    ]
-    candidates = _read_csv(embedding_dir / "retrieval_top20.csv")
     prompt, allowed, candidates_by_row = build_document_prompt(
         matcher_rows, candidates, top_k=top_k
     )
@@ -102,15 +87,136 @@ def normalize_rows(
     result_rows = build_result_rows(
         matcher_rows, matched["decisions"], candidates_by_row
     )
-    _write_csv(root / "normalized_results.csv", result_rows)
     result = {
         "document": document,
         "results": result_rows,
         "stats": _total_stats(stages, time.monotonic() - pipeline_started),
     }
-    write_json(root / "result.json", result)
     _notify(progress, "done", "Готово", 1.0)
     return result
+
+
+def _retrieve_candidates(
+    rows: list[dict[str, Any]],
+    *,
+    fsli_path: str | Path,
+    cache_dir: str | Path,
+    top_k: int,
+    progress: ProgressCallback | None,
+    api_key: str,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+    records = load_fsli(fsli_path)
+    if top_k > len(records):
+        raise ValueError("FSLI catalog contains fewer records than requested candidates")
+    documents = [render_fsli_document(record) for record in records]
+    queries = [render_ocr_query(row) for row in rows]
+    unique_queries, query_positions = _deduplicate(queries)
+    client = GeminiEmbeddingClient(api_key=api_key)
+
+    document_vectors = client.embed_cached(
+        documents,
+        cache_dir,
+        "fsli_documents",
+        lambda done, total: _embedding_progress(progress, "fsli_documents", done, total),
+    )
+    document_requests = client.request_count
+    query_vectors = _embed_queries(client, unique_queries, progress)
+    indices, scores = cosine_top_k(query_vectors, document_vectors, top_k)
+
+    matcher_rows: list[dict[str, Any]] = []
+    candidates: list[dict[str, Any]] = []
+    for row_index, (row, query, query_position) in enumerate(
+        zip(rows, queries, query_positions, strict=True)
+    ):
+        source = _source_fields(row_index, row, _query_id(query))
+        matcher_rows.append({"sample_index": row_index + 1, **row, **source})
+        for rank, (record_index, score) in enumerate(
+            zip(indices[query_position], scores[query_position], strict=True), start=1
+        ):
+            candidates.append(
+                {
+                    **source,
+                    "rank": rank,
+                    "score": f"{float(score):.6f}",
+                    **_record_fields(records[int(record_index)]),
+                }
+            )
+    return matcher_rows, candidates, {
+        "model": client.model,
+        "api_requests": client.request_count,
+        "prompt_tokens": client.prompt_tokens,
+        "reference_cache_hit": document_requests == 0,
+    }
+
+
+def _embed_queries(
+    client: GeminiEmbeddingClient,
+    queries: list[str],
+    progress: ProgressCallback | None,
+) -> np.ndarray:
+    matrices = []
+    completed = 0
+    for offset in range(0, len(queries), client.batch_size):
+        batch = queries[offset : offset + client.batch_size]
+        matrices.append(client.embed_batch(batch))
+        completed += len(batch)
+        _embedding_progress(progress, "ocr_queries", completed, len(queries))
+    return np.concatenate(matrices, axis=0)
+
+
+def _deduplicate(values: list[str]) -> tuple[list[str], list[int]]:
+    unique: list[str] = []
+    positions: list[int] = []
+    by_value: dict[str, int] = {}
+    for value in values:
+        if value not in by_value:
+            by_value[value] = len(unique)
+            unique.append(value)
+        positions.append(by_value[value])
+    return unique, positions
+
+
+def _source_fields(row_index: int, row: dict[str, Any], query_id: str) -> dict[str, Any]:
+    return {
+        "ocr_row_index": row_index,
+        "doc_id": row["doc_id"],
+        "result_index": row["result_index"],
+        "raw_row_text": row["raw_row_text"],
+        "raw_name": row["raw_name"],
+        "raw_value_text": row["raw_value_text"],
+        "panel_name": row.get("panel_name") or "",
+        "raw_unit": row.get("raw_unit") or "",
+        "normalized_unit": row.get("normalized_unit") or "",
+        "reference_text": row.get("reference_text") or "",
+        "sample_type": row.get("sample_type") or row.get("document_sample_type") or "",
+        "document_equipment": row.get("document_equipment") or "",
+        "document_method_context": row.get("document_method_context") or "",
+        "row_issues": row.get("row_issues") or "[]",
+        "ocr_under_review": row.get("under_review", False),
+        "query_id": query_id,
+    }
+
+
+def _record_fields(record: FsliTest) -> dict[str, str]:
+    return {
+        "fsli_id": record.fsli_id,
+        "loinc": record.loinc,
+        "full_name": record.full_name,
+        "english_name": record.english_name,
+        "short_name": record.short_name,
+        "synonyms": record.synonyms,
+        "analyte": record.analyte,
+        "specific_analyte": record.specific_analyte,
+        "measurement": record.measurement,
+        "fsli_unit": record.unit,
+        "specimen": record.specimen,
+        "method": record.method,
+        "scale": record.scale,
+    }
+
+
+def _query_id(query: str) -> str:
+    return hashlib.sha256(query.encode("utf-8")).hexdigest()[:16]
 
 
 def build_result_rows(rows, decisions, candidates_by_row) -> list[dict[str, Any]]:
@@ -197,15 +303,3 @@ def _embedding_progress(callback, stage, done, total):
 def _notify(callback, stage, message, value):
     if callback:
         callback(stage, message, min(1.0, value))
-
-
-def _read_csv(path: Path) -> list[dict[str, str]]:
-    with path.open(encoding="utf-8-sig", newline="") as handle:
-        return list(csv.DictReader(handle))
-
-
-def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
-    with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(rows[0]), lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(rows)

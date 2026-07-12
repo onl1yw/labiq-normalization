@@ -4,15 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "labiq-normalization"
-version = "0.1.0"
-description = "OCR and FSLI normalization for laboratory reports."
+version = "0.2.0"
+description = "Browser-first OCR and FSLI normalization demo for laboratory reports."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
   "certifi>=2025.1",
   "fastapi>=0.116",
   "numpy>=2.0",
-  "python-multipart>=0.0.20",
   "uvicorn>=0.35",
 ]
 

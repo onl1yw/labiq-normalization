@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 from labnorm.app_pipeline import run_image_pipeline
 from labnorm.normalization_service import build_result_rows
 
@@ -89,9 +91,7 @@ def test_result_rows_accept_one_of_multiple_fsli_units() -> None:
     assert result["unit_status"] == "normalized"
 
 
-def test_image_pipeline_keeps_ocr_and_uses_shared_normalizer(monkeypatch, tmp_path) -> None:
-    image = tmp_path / "report.jpg"
-    image.write_bytes(b"image")
+def test_image_pipeline_keeps_ocr_in_memory_and_uses_shared_normalizer(monkeypatch) -> None:
     extraction = {
         "lab_name": "Lab",
         "report_date": None,
@@ -108,13 +108,19 @@ def test_image_pipeline_keeps_ocr_and_uses_shared_normalizer(monkeypatch, tmp_pa
             }
         ],
     }
-    monkeypatch.setattr(
-        "labnorm.app_pipeline.load_ocr_cache",
-        lambda *args: {"extraction": extraction, "api": {"response_id": "cached"}},
-    )
+    class FakeVisionClient:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+        def extract_bytes(self, image, mime_type):
+            assert image == b"image"
+            assert mime_type == "image/jpeg"
+            return SimpleNamespace(extraction=extraction, usage={"total_tokens": 3})
+
+    monkeypatch.setattr("labnorm.app_pipeline.GeminiVisionClient", FakeVisionClient)
     captured = {}
 
-    def fake_normalize(rows, output_dir, **kwargs):
+    def fake_normalize(rows, **kwargs):
         captured["rows"] = rows
         captured["kwargs"] = kwargs
         return {"results": [{"status": "match"}], "stats": {}}
@@ -122,17 +128,18 @@ def test_image_pipeline_keeps_ocr_and_uses_shared_normalizer(monkeypatch, tmp_pa
     monkeypatch.setattr("labnorm.app_pipeline.normalize_rows", fake_normalize)
 
     result = run_image_pipeline(
-        image,
-        tmp_path / "output",
+        b"image",
+        "image/jpeg",
         fsli_path="fsli.csv",
         embedding_cache="embedding",
-        ocr_cache=tmp_path / "ocr-cache",
+        api_key="private-key-value-12345",
     )
 
     assert result["results"][0]["status"] == "match"
     assert captured["rows"][0]["raw_name"] == "Гемоглобин"
     assert captured["kwargs"]["document"]["equipment"] == ["Analyzer"]
     assert captured["kwargs"]["initial_stages"][0]["id"] == "ocr"
+    assert captured["kwargs"]["initial_stages"][0]["cache_hit"] is False
 
 
 def _source_row(row_id, name, value, unit):

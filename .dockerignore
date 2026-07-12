@@ -1,4 +1,7 @@
 *
+.env
+.env.*
+outputs/
 !pyproject.toml
 !README.md
 !src/
@@ -7,6 +10,9 @@
 !scripts/run_api.py
 !web/
 !web/**
-!deploy/
-!deploy/nginx/
-!deploy/nginx/default.conf.template
+!docker/
+!docker/nginx/
+!docker/nginx/default.conf.template
+!external/
+!external/fsli/
+!external/fsli/fsli_3.64_csv.zip

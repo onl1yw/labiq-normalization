@@ -10,5 +10,6 @@ htmlcov/
 .DS_Store
 outputs/
 external/fsli/*.csv
-external/fsli/*.zip
 !external/fsli/README.md
+!external/fsli/NOTICE.md
+!external/fsli/fsli_3.64_csv.zip

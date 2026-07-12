@@ -3,7 +3,7 @@ from __future__ import annotations
 import csv
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping
+from typing import Any, Mapping
 
 
 ACTIVE_STATUS = "Актуальный"
@@ -78,7 +78,7 @@ def render_fsli_document(record: FsliTest) -> str:
     return f"title: {title} | text:\n{body}"
 
 
-def render_ocr_query(row: Mapping[str, str], include_reference: bool = True) -> str:
+def render_ocr_query(row: Mapping[str, Any], include_reference: bool = True) -> str:
     specimen = _first(row, "sample_type", "document_sample_type")
     fields = [
         ("test_name", row.get("raw_name", "")),
@@ -96,20 +96,24 @@ def render_ocr_query(row: Mapping[str, str], include_reference: bool = True) -> 
     return f"task: search result | query:\n{content}"
 
 
-def _reference_interval(row: Mapping[str, str]) -> str:
-    text = row.get("reference_text", "").strip()
+def _reference_interval(row: Mapping[str, Any]) -> str:
+    text = _text(row.get("reference_text"))
     if text:
         return text
-    low = row.get("reference_low", "").strip()
-    high = row.get("reference_high", "").strip()
+    low = _text(row.get("reference_low"))
+    high = _text(row.get("reference_high"))
     if low and high:
         return f"{low}-{high}"
     return low or high
 
 
-def _first(row: Mapping[str, str], *fields: str) -> str:
-    return next((row.get(field, "").strip() for field in fields if row.get(field, "").strip()), "")
+def _first(row: Mapping[str, Any], *fields: str) -> str:
+    return next((_text(row.get(field)) for field in fields if _text(row.get(field))), "")
 
 
-def _known(value: str | None) -> str:
-    return (value or "").strip() or "unknown"
+def _known(value: Any) -> str:
+    return _text(value) or "unknown"
+
+
+def _text(value: Any) -> str:
+    return "" if value is None else str(value).strip()

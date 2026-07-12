@@ -12,7 +12,7 @@ from typing import Any
 
 import certifi
 
-from .env import resolve_api_key
+from .provider_auth import require_provider_api_key
 
 
 RETRYABLE_HTTP_CODES = {408, 409, 425, 429, 500, 502, 503, 504}
@@ -42,7 +42,7 @@ class GoogleGenerateContentTransport:
         api_key: str | None = None,
     ):
         self.endpoint = f"{base_url.rstrip('/')}/models/{model}:generateContent"
-        self.api_key = resolve_api_key(api_key, "GEMINI_API_KEY")
+        self.api_key = require_provider_api_key(api_key)
         self.timeout = timeout
         self.min_request_interval = min_request_interval
         self.ssl_context = ssl.create_default_context(cafile=certifi.where())
@@ -58,7 +58,7 @@ class GoogleGenerateContentTransport:
             data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
             headers={
                 "Content-Type": "application/json",
-                "User-Agent": "labiq-normalization/0.1",
+                "User-Agent": "labiq-normalization/0.2",
                 "x-goog-api-key": self.api_key,
             },
             method="POST",

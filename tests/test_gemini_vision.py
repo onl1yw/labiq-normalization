@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from labnorm.api import MAX_UPLOAD_BYTES
 from labnorm.gemini_vision import GeminiVisionClient, _merge_stream_chunks
 
 
@@ -23,9 +24,7 @@ class GeminiVisionClientTest(unittest.TestCase):
         parts = payload["contents"][0]["parts"]
         images = [item for item in parts if "inline_data" in item]
         self.assertEqual(len(images), 1)
-        self.assertEqual(
-            payload["generation_config"]["thinking_config"]["thinking_level"], "low"
-        )
+        self.assertEqual(payload["generation_config"]["thinking_config"]["thinking_level"], "low")
         self.assertEqual(payload["generation_config"]["max_output_tokens"], 32768)
         self.assertEqual(payload["generation_config"]["response_mime_type"], "application/json")
         schema = payload["generation_config"]["response_json_schema"]
@@ -33,6 +32,19 @@ class GeminiVisionClientTest(unittest.TestCase):
         self.assertIn("document_method_context", schema["required"])
         self.assertIn("normalized_unit", schema["properties"]["results"]["items"]["required"])
         self.assertNotIn("thinking_config", default_payload["generation_config"])
+
+    def test_payload_can_be_built_directly_from_memory(self) -> None:
+        payload = self.client._build_payload_bytes(b"image bytes", "image/webp")
+
+        inline = payload["contents"][0]["parts"][0]["inline_data"]
+        self.assertEqual(inline["mime_type"], "image/webp")
+        self.assertTrue(inline["data"])
+
+    def test_maximum_web_upload_fits_legacy_inline_request_limit(self) -> None:
+        self.client.thinking_level = None
+        payload = self.client._build_payload_bytes(b"x" * MAX_UPLOAD_BYTES, "image/jpeg")
+
+        self.assertLess(len(json.dumps(payload).encode("utf-8")), 20_000_000)
 
     def test_completed_response_is_normalized(self) -> None:
         extraction = {
@@ -96,9 +108,7 @@ class GeminiVisionClientTest(unittest.TestCase):
                 {
                     "finishReason": "STOP",
                     "content": {
-                        "parts": [
-                            {"text": f"{json.dumps(empty)}\n{json.dumps(complete)}"}
-                        ]
+                        "parts": [{"text": f"{json.dumps(empty)}\n{json.dumps(complete)}"}]
                     },
                 }
             ],
@@ -115,9 +125,7 @@ class GeminiVisionClientTest(unittest.TestCase):
             [
                 {
                     "responseId": "stream-1",
-                    "candidates": [
-                        {"content": {"parts": [{"text": extraction[:20]}]}}
-                    ],
+                    "candidates": [{"content": {"parts": [{"text": extraction[:20]}]}}],
                 },
                 {
                     "responseId": "stream-1",

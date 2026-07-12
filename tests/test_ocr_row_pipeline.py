@@ -1,14 +1,11 @@
-import json
-
 from labnorm.ocr_row_pipeline import run_ocr_row_pipeline
 
 
-def test_structured_row_enters_shared_normalization_without_ocr(monkeypatch, tmp_path) -> None:
+def test_structured_row_enters_shared_normalization_without_disk_or_ocr(monkeypatch) -> None:
     captured = {}
 
-    def fake_normalize(rows, output_dir, **kwargs):
+    def fake_normalize(rows, **kwargs):
         captured["rows"] = rows
-        captured["output_dir"] = output_dir
         captured["kwargs"] = kwargs
         return {"results": [{"status": "match"}], "stats": {}}
 
@@ -25,7 +22,6 @@ def test_structured_row_enters_shared_normalization_without_ocr(monkeypatch, tmp
 
     result = run_ocr_row_pipeline(
         payload,
-        tmp_path,
         fsli_path="fsli.csv",
         embedding_cache="cache",
         api_key="secret",
@@ -37,4 +33,3 @@ def test_structured_row_enters_shared_normalization_without_ocr(monkeypatch, tmp
     assert row["document_equipment"] == "Mindray BC-6200"
     assert captured["kwargs"]["document"]["sample_type"] == "Кровь (ЭДТА)"
     assert captured["kwargs"]["api_key"] == "secret"
-    assert json.loads((tmp_path / "input_ocr_row.json").read_text())["raw_name"] == "Лейкоциты"

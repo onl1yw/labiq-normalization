@@ -7,8 +7,6 @@ services:
       dockerfile: Dockerfile.backend
     environment:
       PORT: "8080"
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      FSLI_PATH: /data/fsli.csv
     expose:
       - "8080"
     read_only: true
@@ -19,15 +17,9 @@ services:
     cap_drop:
       - ALL
     volumes:
-      - labiq-data:/app/outputs
-      - type: bind
-        source: ./external/fsli/fsli.csv
-        target: /data/fsli.csv
-        read_only: true
-        bind:
-          create_host_path: false
+      - labiq-cache:/app/outputs
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -56,4 +48,4 @@ services:
         condition: service_healthy
 
 volumes:
-  labiq-data:
+  labiq-cache:

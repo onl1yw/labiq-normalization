@@ -1,0 +1,59 @@
+name: labiq-normalization
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    environment:
+      PORT: "8080"
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      FSLI_PATH: /data/fsli.csv
+    expose:
+      - "8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    volumes:
+      - labiq-data:/app/outputs
+      - type: bind
+        source: ./external/fsli/fsli.csv
+        target: /data/fsli.csv
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    environment:
+      PORT: "8080"
+      BACKEND_URL: http://backend:8080
+    ports:
+      - "${LABIQ_PORT:-8765}:8080"
+    read_only: true
+    tmpfs:
+      - /etc/nginx/conf.d:uid=101,gid=101,mode=0755
+      - /var/cache/nginx:uid=101,gid=101,mode=0755
+      - /run:uid=101,gid=101,mode=0755
+      - /tmp:uid=101,gid=101,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  labiq-data:

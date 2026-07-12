@@ -1,0 +1,25 @@
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    LABNORM_ROOT=/app \
+    LABNORM_OUTPUT_ROOT=/app/outputs \
+    FSLI_PATH=/data/fsli.csv \
+    PORT=8080
+
+WORKDIR /app
+
+COPY pyproject.toml README.md ./
+COPY src/ src/
+RUN python -m pip install --no-cache-dir --upgrade "pip>=26.1.2" \
+    && python -m pip install --no-cache-dir . \
+    && useradd --create-home --uid 10001 labiq \
+    && mkdir -p /app/outputs /data \
+    && chown -R labiq:labiq /app/outputs /data
+
+COPY scripts/run_api.py scripts/run_api.py
+
+USER labiq
+EXPOSE 8080
+
+CMD ["python", "scripts/run_api.py"]

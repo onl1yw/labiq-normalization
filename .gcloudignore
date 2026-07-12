@@ -1,0 +1,13 @@
+.git/
+.github/
+.env
+.env.*
+!.env.example
+Materials/
+outputs/
+external/fsli/*.csv
+external/fsli/*.zip
+research/
+tests/
+__pycache__/
+*.py[cod]

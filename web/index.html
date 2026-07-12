@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Нормализация анализов</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main>
+    <section id="upload-view" class="view upload-view">
+      <div class="upload-shell">
+        <label id="drop-zone" class="drop-zone" for="file-input">
+          <input id="file-input" type="file" accept="image/jpeg,image/png,image/webp">
+          <span id="upload-prompt" class="upload-prompt">
+            <span class="upload-button">Загрузить фото</span>
+            <span class="drop-copy">или перетащите сюда</span>
+          </span>
+          <img id="image-preview" class="image-preview hidden" alt="Выбранный лабораторный бланк">
+        </label>
+        <button id="start-button" class="start-button hidden" type="button">Начать</button>
+      </div>
+    </section>
+
+    <section id="loading-view" class="view loading-view hidden" aria-live="polite">
+      <div class="loading-content">
+        <ol class="process-steps">
+          <li data-step="ocr">
+            <span class="step-marker" aria-hidden="true"></span>
+            <div><strong>Распознавание</strong><span>Gemma 4 26B A4B API</span></div>
+            <span class="step-state">Ожидает</span>
+          </li>
+          <li data-step="embedding">
+            <span class="step-marker" aria-hidden="true"></span>
+            <div><strong>Поиск кандидатов</strong><span>Gemini Embedding 2</span></div>
+            <span class="step-state">Ожидает</span>
+          </li>
+          <li data-step="matcher">
+            <span class="step-marker" aria-hidden="true"></span>
+            <div><strong>Выбор ФСЛИ</strong><span>Gemini 3.5 Flash</span></div>
+            <span class="step-state">Ожидает</span>
+          </li>
+        </ol>
+        <span id="elapsed-time" class="elapsed-time">0:00</span>
+      </div>
+    </section>
+
+    <section id="results-view" class="view results-view hidden" aria-labelledby="results-title">
+      <div class="results-header">
+        <div>
+          <h1 id="results-title">Результаты</h1>
+        </div>
+        <div class="results-actions">
+          <button id="new-file-button" class="action-button" type="button">
+            Новое фото
+          </button>
+          <a id="download-link" class="action-button" href="#">
+            Скачать CSV
+          </a>
+        </div>
+      </div>
+
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Статус</th>
+              <th>Исходный показатель</th>
+              <th>Значение</th>
+              <th>Нормализованный показатель</th>
+            </tr>
+          </thead>
+          <tbody id="results-body"></tbody>
+        </table>
+      </div>
+
+      <details class="generation-details">
+        <summary>Детали обработки</summary>
+        <div class="processing-totals">
+          <div><span>Время</span><strong id="metric-time">0 с</strong></div>
+          <div><span>Токены</span><strong id="metric-tokens">0</strong></div>
+          <div><span>Стоимость</span><strong id="metric-cost">$0</strong></div>
+        </div>
+        <div class="table-scroll">
+          <table class="generation-table">
+            <thead>
+              <tr><th>Этап</th><th>Модель</th><th>Токены</th><th>Время</th><th>Цена</th></tr>
+            </thead>
+            <tbody id="generation-body"></tbody>
+          </table>
+        </div>
+        <p class="pricing-note">Оценка по публичным тарифам Google; AI Studio free tier отмечен отдельно. Фактическое списание зависит от аккаунта и кеша.</p>
+      </details>
+    </section>
+  </main>
+
+  <div id="error-banner" class="error-banner hidden" role="alert">
+    <span id="error-message"></span>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
